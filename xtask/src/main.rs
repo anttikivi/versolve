@@ -34,7 +34,10 @@ impl Drop for TempDir {
 fn run() -> Result {
     let mut it = env::args().skip(1);
     match it.next().as_deref() {
-        Some("reuse") => sh("uvx", &[REUSE, "reuse", "lint"]),
+        Some("reuse") => sh(
+            "uvx",
+            &["--exclude-newer", "3 days", REUSE, "reuse", "lint"],
+        ),
         Some("e2e") => e2e(),
         _ => {
             eprintln!("usage: cargo xtask <reuse|e2e>");

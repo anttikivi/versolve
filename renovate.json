@@ -2,7 +2,9 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:best-practices"],
   "minimumReleaseAge": "3 days",
+  "minimumReleaseAgePackageManagerSync": true,
   "internalChecksFilter": "strict",
+  "constraints": { "rust": ">=1.100.0" },
   "customManagers": [
     {
       "customType": "regex",
