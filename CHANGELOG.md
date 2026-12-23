@@ -8,6 +8,18 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Support repositories that use reftable or explicitly set
+  `extensions.refStorage` to `files`.
+
+### Changed
+
+- SHA-256 repository support is always enabled. The `sha256` Cargo feature
+  is deprecated and has no effect.
+- Update `git2` to 0.22.0 and the bundled libgit2 to 2.0.0. Linking against
+  a system libgit2 now requires 2.0.x.
+
 ## [0.4.2] - 2026-12-23
 
 ### Security

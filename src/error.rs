@@ -76,8 +76,7 @@ pub enum ErrorKind {
     /// `HEAD` is detached at a commit without a version tag and no branch name
     /// was supplied.
     DetachedHead,
-    /// The repository uses an unsupported feature (such as the reftable
-    /// reference format or a split index).
+    /// The repository uses an unsupported feature, such as a split index.
     UnsupportedRepository,
     /// A version tag cannot be read (e.g. it points to a missing object).
     InvalidTag,

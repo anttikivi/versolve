@@ -152,9 +152,9 @@ impl Resolver {
     /// # Build script reruns
     ///
     /// When resolving from a Git repository, `resolve` prints
-    /// `rerun-if-changed` for `HEAD`, the `refs` directory, `packed-refs` and
-    /// `shallow` (if present), Git configuration, and `Cargo.toml`, plus
-    /// `rerun-if-env-changed` for the configured
+    /// `rerun-if-changed` for `HEAD`, the `refs` directory, `packed-refs`,
+    /// reftable lists and `shallow` (if present), Git configuration, and
+    /// `Cargo.toml`, plus `rerun-if-env-changed` for the configured
     /// [`branch_env`](Resolver::branch_env). Changes to the working tree don't
     /// rerun the build script, since they don't affect the version.
     ///
@@ -168,9 +168,9 @@ impl Resolver {
     /// `cargo clean`:
     ///
     /// - When the package is outside a repository, in an ignored directory, or
-    ///   in a repository that can't be opened (for example because it uses the
-    ///   reftable format), no Git paths are watched. Creating the repository,
-    ///   un-ignoring the directory, or fixing the repository goes unnoticed.
+    ///   in a repository that can't be opened, no Git paths are watched.
+    ///   Creating the repository, un-ignoring the directory, or fixing the
+    ///   repository goes unnoticed.
     /// - `packed-refs` and `shallow` are watched only if they exist, because
     ///   Cargo reruns a build script on every build while a watched path is
     ///   missing. `git pack-refs --all` and `git gc` also change `refs` when
@@ -335,13 +335,17 @@ fn print_rerun_instructions(repo: &Repository, out: &mut Instructions<'_>) {
     // Cargo treats missing rerun-if-changed paths as always changed, so only
     // emit optional paths that exist.
     let optional = [
-        Ok(common_dir.join("packed-refs")),
-        Ok(common_dir.join("shallow")),
-        Ok(common_dir.join("config")),
-        Ok(git_dir.join("config.worktree")),
-        git2::Config::find_global(),
-        git2::Config::find_xdg(),
-        git2::Config::find_system(),
+        Some(common_dir.join("packed-refs")),
+        // Reftable stores shared refs and a linked worktree's HEAD in
+        // separate stacks. Git replaces tables.list on each update.
+        Some(common_dir.join("reftable/tables.list")),
+        (git_dir != common_dir).then(|| git_dir.join("reftable/tables.list")),
+        Some(common_dir.join("shallow")),
+        Some(common_dir.join("config")),
+        Some(git_dir.join("config.worktree")),
+        git2::Config::find_global().ok(),
+        git2::Config::find_xdg().ok(),
+        git2::Config::find_system().ok(),
     ];
     let paths = [git_dir.join("HEAD"), common_dir.join("refs")]
         .into_iter()
@@ -445,6 +449,36 @@ mod tests {
         assert!(!output.contains("cargo:warning="), "{output}");
         let paths = rerun_paths(&output);
         for path in [".git/HEAD", ".git/refs", ".git/config"] {
+            let path = canonical(repo.path().join(path));
+            assert!(paths.contains(&path), "{path:?} not in {output}");
+        }
+    }
+
+    #[test]
+    fn reftable_watches_shared_refs_and_worktree_head() {
+        let repo = TestRepo::init(&["--ref-format=reftable"]);
+        repo.commit("commit");
+        repo.tag("v1.2.3");
+        let dir = TempDir::new().unwrap();
+        let worktree = dir.path().join("wt");
+        repo.git(&[
+            "worktree",
+            "add",
+            "-b",
+            "feature",
+            worktree.to_str().unwrap(),
+        ]);
+
+        let (result, output) = resolve(&resolver(), &worktree, &[]);
+        assert_eq!(
+            result.unwrap().to_string(),
+            format!("1.2.3+g{}", repo.short_head_id())
+        );
+        let paths = rerun_paths(&output);
+        for path in [
+            ".git/reftable/tables.list",
+            ".git/worktrees/wt/reftable/tables.list",
+        ] {
             let path = canonical(repo.path().join(path));
             assert!(paths.contains(&path), "{path:?} not in {output}");
         }

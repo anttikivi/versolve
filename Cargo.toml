@@ -22,16 +22,17 @@ members = [".", "xtask"]
 
 [features]
 default = ["vendored-libgit2"]
-sha256 = ["git2/unstable-sha256"]
+# Deprecated: SHA-256 support is always enabled.
+sha256 = []
 vendored-libgit2 = ["git2/vendored-libgit2"]
 
 [dependencies]
-git2 = { version = "0.21.0", default-features = false }
+git2 = { version = "0.22.0", default-features = false }
 log = "0.4"
 semver = "1.0.20"
 
 [build-dependencies]
-git2 = { version = "0.21.0", default-features = false }
+git2 = { version = "0.22.0", default-features = false }
 log = "0.4"
 semver = "1.0.20"
 

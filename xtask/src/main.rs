@@ -397,6 +397,18 @@ fn e2e() -> Result {
     shallow.git(&["fetch", "--unshallow", "--no-tags"])?;
     shallow.check("unshallow", Yes, Git("0.1.0-0.3"), &[])?;
 
+    // Reftable updates don't touch the loose refs or the HEAD placeholder.
+    let reftable = App::new("reftable", temp.join("reftable"), temp);
+    reftable.write(&root)?;
+    reftable.git(&["init", "--initial-branch=main", "--ref-format=reftable"])?;
+    reftable.git(&["commit", "--allow-empty", "-m", "initial"])?;
+    reftable.check("initial", Yes, Git("0.1.0-0.1"), &[])?;
+    reftable.check("no changes", No, Git("0.1.0-0.1"), &[])?;
+    reftable.git(&["tag", "v1.2.3"])?;
+    reftable.check("create tag", Yes, Git("1.2.3"), &[])?;
+    reftable.git(&["commit", "--allow-empty", "-m", "second"])?;
+    reftable.check("commit", Yes, Git("1.2.4-0.1"), &[])?;
+
     Ok(())
 }
 
