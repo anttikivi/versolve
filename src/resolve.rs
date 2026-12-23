@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use git2::{Config, ErrorClass, ErrorCode, ObjectType, Oid, Reference, Repository, StatusOptions};
+use git2::{ErrorClass, ErrorCode, ObjectType, Oid, Reference, Repository, StatusOptions};
 use semver::{BuildMetadata, Prerelease, Version};
 
 use super::error::{Error, ErrorKind};
@@ -175,9 +175,9 @@ impl Resolver {
 pub(crate) fn open_repository(path: &Path) -> Result<Repository, Error> {
     let repo = match Repository::discover(path) {
         Ok(repo) => repo,
-        Err(e) if e.message().contains("extensions.refstorage") => {
+        Err(e) if e.message().starts_with("unknown refstorage format") => {
             log::debug!("libgit2 error: {e}");
-            let message = ref_storage_error(path);
+            let message = e.message().to_owned();
             return Err(Error::with_source(
                 ErrorKind::UnsupportedRepository,
                 message,
@@ -316,7 +316,7 @@ fn base_version(base: Option<Version>, distance: usize) -> Result<Version, Error
 
 fn is_dirty(repo: &Repository) -> Result<bool, Error> {
     let mut opts = StatusOptions::new();
-    opts.include_untracked(true);
+    opts.include_untracked(true).update_index(false);
     let statuses = repo.statuses(Some(&mut opts)).map_err(|e| {
         if e.class() == ErrorClass::Index && e.message().contains("'link'") {
             log::debug!("libgit2 error: {e}");
@@ -331,41 +331,6 @@ fn is_dirty(repo: &Repository) -> Result<bool, Error> {
         }
     })?;
     Ok(!statuses.is_empty())
-}
-
-fn ref_storage_error(path: &Path) -> String {
-    let value = Repository::discover_path(path, None::<&str>)
-        .ok()
-        .and_then(|git_dir| {
-            let common_dir = match fs::read_to_string(git_dir.join("commondir")) {
-                Ok(s) => git_dir.join(s.trim_end_matches(['\n', '\r'])),
-                Err(_) => git_dir,
-            };
-            Config::open(&common_dir.join("config"))
-                .and_then(|c| c.get_string("extensions.refStorage"))
-                .ok()
-        });
-    log::debug!("extensions.refStorage is {value:?}");
-
-    match value.as_deref() {
-        Some("reftable") => {
-            "repository stores its references in the reftable format, which is not supported; \
-            convert them to the files format with \"git refs migrate --ref-format=files\""
-                .into()
-        }
-        Some("files") => "repository sets \"extensions.refStorage\", which is not supported even \
-            with the value \"files\"; remove the setting with \
-            \"git config --unset extensions.refStorage\""
-            .into(),
-        Some(v) => format!(
-            "repository stores its references in the unsupported format {v:?}; convert them to the \
-            files format with \"git refs migrate --ref-format=files\""
-        ),
-        None => "repository sets \"extensions.refStorage\", which is not supported; convert its \
-            references to the files format with \"git refs migrate --ref-format=files\" and remove \
-            the setting"
-            .into(),
-    }
 }
 
 fn collect_tags(repo: &Repository, prefix: &str) -> Result<HashMap<Oid, Version>, Error> {
@@ -647,6 +612,25 @@ mod tests {
 
         repo.write_file("logs/nested/file.txt", "untracked\n");
         assert_dirty(&repo.resolve());
+    }
+
+    #[test]
+    fn dirty_check_leaves_the_index_untouched() {
+        let repo = TestRepo::new();
+        repo.write_file("file.txt", "contents");
+        repo.commit_all("commit");
+        let index = repo.path().join(".git/index");
+        let before = fs::read(&index).unwrap();
+
+        // Make the cached timestamp stale without changing the contents.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(repo.path().join("file.txt"))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+            .unwrap();
+        assert_clean(&repo.resolve());
+        assert_eq!(fs::read(index).unwrap(), before);
     }
 
     #[test]
@@ -1049,7 +1033,6 @@ mod tests {
         assert_version(&repo.resolve(), "1.0.1-0.4.main");
     }
 
-    #[cfg(feature = "sha256")]
     #[test]
     fn sha256_repository() {
         let repo = TestRepo::init(&["--object-format=sha256"]);
@@ -1072,19 +1055,15 @@ mod tests {
     }
 
     #[test]
-    fn reftable_repository_is_rejected() {
+    fn reftable_repository() {
         let repo = TestRepo::init(&["--ref-format=reftable"]);
 
         repo.commit("commit");
-        let err = repo.resolver().resolve().unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::UnsupportedRepository);
-        assert!(
-            err.to_string().contains("reftable format")
-                && err
-                    .to_string()
-                    .contains("git refs migrate --ref-format=files"),
-            "unexpected error: {err}"
-        );
+        repo.tag("1.0.0");
+        assert_version(&repo.resolve(), "1.0.0");
+
+        repo.commit("commit");
+        assert_version(&repo.resolve(), "1.0.1-0.1.main");
     }
 
     #[test]
@@ -1107,23 +1086,23 @@ mod tests {
     }
 
     #[test]
-    fn explicit_files_ref_storage_is_rejected() {
+    fn explicit_files_ref_storage() {
         let repo = TestRepo::new();
 
         repo.commit("commit");
         repo.git(&["config", "core.repositoryFormatVersion", "1"]);
         repo.git(&["config", "extensions.refStorage", "files"]);
+        assert_version(&repo.resolve(), "0.1.0-0.1.main");
+    }
+
+    #[test]
+    fn unknown_ref_storage_is_rejected() {
+        let repo = TestRepo::new();
+
+        repo.git(&["config", "core.repositoryFormatVersion", "1"]);
+        repo.git(&["config", "extensions.refStorage", "unknown"]);
         let err = repo.resolver().resolve().unwrap_err();
         assert_eq!(err.kind(), ErrorKind::UnsupportedRepository);
-        assert!(
-            err.to_string()
-                .contains("git config --unset extensions.refStorage")
-                && !err.to_string().contains("reftable"),
-            "unexpected error: {err}"
-        );
-
-        repo.git(&["config", "--unset", "extensions.refStorage"]);
-        assert_version(&repo.resolve(), "0.1.0-0.1.main");
     }
 
     #[test]

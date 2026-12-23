@@ -74,16 +74,14 @@
 //!
 //! # Requirements and features
 //!
-//! Versolve requires Rust 1.88.0 or later. With default features it also
+//! Versolve requires Rust 1.87.0 or later. With default features it also
 //! requires a C compiler to build the bundled libgit2 sources.
 //!
 //! - `vendored-libgit2` *(enabled by default)*: build libgit2 from the sources
-//!   bundled with `libgit2-sys`. Disable default features to link against a
-//!   compatible system libgit2 when available.
-//! - `sha256` *(off by default)*: enable experimental SHA-256 repository
-//!   support in libgit2 (`git2/unstable-sha256`). Because Cargo unifies
-//!   features across dependencies, enabling this applies the experimental
-//!   SHA-256 libgit2 ABI to every package in the build that uses `git2`.
+//!   bundled with `libgit2-sys`. Disable default features to link against
+//!   system libgit2 2.0.x when available.
+//! - `sha256` *(deprecated)*: has no effect. All builds support SHA-256
+//!   repositories.
 //!
 //! # Logging
 //!

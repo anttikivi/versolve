@@ -13,8 +13,7 @@ versioning precedence rules.
 cargo install versolve
 ```
 
-Building Versolve requires Rust 1.88.0 or later and a C compiler. To include
-experimental SHA-256 repository support, install with `--features sha256`.
+Building Versolve requires Rust 1.87.0 or later and a C compiler.
 
 ## CLI usage
 
@@ -45,7 +44,7 @@ Add Versolve to `[dependencies]` to resolve versions directly from Rust code:
 
 ```toml
 [dependencies]
-versolve = "0.4"
+versolve = "0.5"
 ```
 
 ```rust
@@ -68,7 +67,7 @@ To embed the resolved version in your program at compile time, add Versolve to
 
 ```toml
 [build-dependencies]
-versolve = "0.4"
+versolve = "0.5"
 ```
 
 ```rust
@@ -97,8 +96,8 @@ resolution, and the version you publish to a registry still come from
 `resolve` uses only committed repository state (never `.dirty`). Unlike
 `versolve::Resolver::resolve`, it has build script side effects: it prints
 `cargo:rerun-if-changed` / `cargo:rerun-if-env-changed` instructions for `HEAD`,
-refs, `packed-refs`, Git config, `shallow`, `Cargo.toml`, and the branch
-variable, and a `cargo:warning` when it falls back. It doesn't set any
+refs, `packed-refs`, reftable lists, Git config, `shallow`, `Cargo.toml`, and
+the branch variable, and a `cargo:warning` when it falls back. It doesn't set any
 environment variables for your package; that's up to your build script.
 
 > [!IMPORTANT]
@@ -131,7 +130,7 @@ unnoticed until a file in the package changes or you run `cargo clean`:
 
 - Creating a repository around a package that was built outside one, un-ignoring
   the directory that contains the package, or fixing a repository that Versolve
-  can't open (such as one using reftable).
+  can't open.
 - Changes to `packed-refs` if it was created without changing anything under
   `.git/refs`. `git pack-refs --all` and `git gc` do change `refs`, so this
   mostly affects other tools.
@@ -222,14 +221,12 @@ untracked files that are not ignored — `.dirty` is appended
 
 ### Repository formats
 
-Versolve reads repositories via [libgit2](https://libgit2.org/). Standard SHA-1
-repositories work out of the box, and experimental SHA-256 support is available
-behind the `sha256` Cargo feature.
+Versolve reads repositories via [libgit2](https://libgit2.org/). It supports
+both SHA-1 and SHA-256 object IDs and both the files and reftable reference
+formats.
 
-Repositories using the reftable reference format, an explicit
-`extensions.refStorage` config entry, or a split index are not supported by
-libgit2; Versolve detects these and prints the Git command to migrate or disable
-them.
+libgit2 doesn't support split indexes. If Versolve detects one when checking
+for uncommitted changes, it prints the Git command to disable it.
 
 ### GitHub Actions
 
@@ -258,17 +255,15 @@ For build-script integration, set your configured `branch_env` instead:
 
 - `vendored-libgit2` _(enabled by default)_: always compile libgit2 from the
   sources bundled with `libgit2-sys` (requires a C compiler). Disable default
-  features to link against a compatible system libgit2 when available:
+  features to link against system libgit2 2.0.x when available:
 
   ```toml
   [build-dependencies]
-  versolve = { version = "0.4", default-features = false }
+  versolve = { version = "0.5", default-features = false }
   ```
 
-- `sha256` _(off by default)_: enable experimental SHA-256 object ID support
-  (`git2/unstable-sha256`). Because Cargo unifies features across the build
-  graph, enabling `sha256` switches every crate using `git2` in the same build
-  to the experimental SHA-256 libgit2 ABI.
+- `sha256` _(deprecated)_: has no effect. All builds support SHA-256
+  repositories.
 
 ## Building from source
 

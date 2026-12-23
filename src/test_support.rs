@@ -6,17 +6,12 @@ use tempfile::TempDir;
 
 use super::resolve::Resolver;
 
-/// Clears the search paths of the global, XDG, system, and program data
-/// configuration files so that libgit2 doesn't read the user's configuration.
+/// Clears the global, XDG, and system search paths so that libgit2 doesn't
+/// read the user's configuration.
 pub(crate) fn isolate_libgit2_config() {
     static ISOLATE: Once = Once::new();
     ISOLATE.call_once(|| {
-        for level in [
-            ConfigLevel::System,
-            ConfigLevel::Global,
-            ConfigLevel::XDG,
-            ConfigLevel::ProgramData,
-        ] {
+        for level in [ConfigLevel::System, ConfigLevel::Global, ConfigLevel::XDG] {
             // SAFETY: Every test creates a `TestRepo` before it uses libgit2,
             // and `Once` blocks the other tests until the search paths are
             // set, so nothing reads them concurrently.
