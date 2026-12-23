@@ -4,7 +4,7 @@
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgePackageManagerSync": true,
   "internalChecksFilter": "strict",
-  "constraints": { "rust": ">=1.100.0" },
+  "constraints": { "rust": "1.100" },
   "customManagers": [
     {
       "customType": "regex",
