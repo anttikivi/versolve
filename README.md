@@ -97,8 +97,8 @@ resolution, and the version you publish to a registry still come from
 `versolve::Resolver::resolve`, it has build script side effects: it prints
 `cargo:rerun-if-changed` / `cargo:rerun-if-env-changed` instructions for `HEAD`,
 refs, `packed-refs`, reftable lists, Git config, `shallow`, `Cargo.toml`, and
-the branch variable, and a `cargo:warning` when it falls back. It doesn't set any
-environment variables for your package; that's up to your build script.
+the branch variable, and a `cargo:warning` when it falls back. It doesn't set
+any environment variables for your package; that's up to your build script.
 
 > [!IMPORTANT]
 > Printing any `rerun-if-*` instruction turns off Cargo's default of rerunning
@@ -225,8 +225,8 @@ Versolve reads repositories via [libgit2](https://libgit2.org/). It supports
 both SHA-1 and SHA-256 object IDs and both the files and reftable reference
 formats.
 
-libgit2 doesn't support split indexes. If Versolve detects one when checking
-for uncommitted changes, it prints the Git command to disable it.
+libgit2 doesn't support split indexes. If Versolve detects one when checking for
+uncommitted changes, it prints the Git command to disable it.
 
 ### GitHub Actions
 
