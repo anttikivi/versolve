@@ -8,6 +8,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Security
+
+- Update the bundled libgit2 from 1.9.7 to 1.9.8, fixing several security
+  vulnerabilities.
+
 ## [0.4.1] - 2026-11-26
 
 ### Changed
