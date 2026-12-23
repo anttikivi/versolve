@@ -1,4 +1,5 @@
 [alias]
+lint = "clippy --locked --workspace --all-targets --"
 xtask = "run --package xtask --"
 
 [registry]
