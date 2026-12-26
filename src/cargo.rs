@@ -324,7 +324,9 @@ fn is_ignored(repo: &Repository, dir: &Path) -> Result<bool, Error> {
         return Ok(false);
     };
     match dir.strip_prefix(&workdir) {
-        Ok(relative) if !relative.as_os_str().is_empty() => Ok(repo.is_path_ignored(relative)?),
+        Ok(relative) if !relative.as_os_str().is_empty() => {
+            Ok(repo.is_path_ignored(relative).map_err(Error::from_git)?)
+        }
         _ => Ok(false),
     }
 }

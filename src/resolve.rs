@@ -109,7 +109,7 @@ impl Resolver {
 
         let tags = collect_tags(repo, &self.tag_prefix)?;
         let head_ref = head_reference(repo)?;
-        let head_commit = head_ref.peel_to_commit()?;
+        let head_commit = head_ref.peel_to_commit().map_err(Error::from_git)?;
         let head_oid = head_commit.id();
 
         let (base, distance) = find_base_and_distance(repo, head_oid, tags)?;
@@ -122,8 +122,11 @@ impl Resolver {
 
         let dirty = self.check_dirty && !repo.is_bare() && is_dirty(repo)?;
 
-        let short_id = head_commit.as_object().short_id()?;
-        let short_id = short_id.as_str()?.to_owned();
+        let short_id = head_commit
+            .as_object()
+            .short_id()
+            .map_err(Error::from_git)?;
+        let short_id = short_id.as_str().map_err(Error::from_git)?.to_owned();
         let build = if dirty {
             format!("g{short_id}.dirty")
         } else {
@@ -193,7 +196,7 @@ pub(crate) fn open_repository(path: &Path) -> Result<Repository, Error> {
                 e,
             ));
         }
-        Err(e) => return Err(e.into()),
+        Err(e) => return Err(Error::from_git(e)),
     };
 
     log::debug!("opened repository at {:?}", repo.path());
@@ -219,7 +222,7 @@ fn check_shallow(repo: &Repository) -> Result<(), Error> {
 fn head_reference(repo: &Repository) -> Result<Reference<'_>, Error> {
     match repo.head() {
         Err(e) if e.code() == ErrorCode::UnbornBranch => {
-            let head = repo.find_reference("HEAD")?;
+            let head = repo.find_reference("HEAD").map_err(Error::from_git)?;
             let branch = head
                 .symbolic_target()
                 .ok()
@@ -233,7 +236,7 @@ fn head_reference(repo: &Repository) -> Result<Reference<'_>, Error> {
                 },
             ))
         }
-        head => Ok(head?),
+        head => Ok(head.map_err(Error::from_git)?),
     }
 }
 
@@ -253,14 +256,14 @@ fn find_base_and_distance(
     let mut base: Option<Version> = None;
     let mut base_oids = Vec::new();
     if !tags.is_empty() {
-        let mut walk = repo.revwalk()?;
-        walk.push(head_oid)?;
+        let mut walk = repo.revwalk().map_err(Error::from_git)?;
+        walk.push(head_oid).map_err(Error::from_git)?;
 
         for oid in walk {
             if tags.is_empty() {
                 break;
             }
-            let oid = oid?;
+            let oid = oid.map_err(Error::from_git)?;
             let Some(v) = tags.remove(&oid) else {
                 continue;
             };
@@ -285,10 +288,11 @@ fn find_base_and_distance(
         walk.try_fold(0, |n, id| id.map(|_| n + 1))
     };
     let distance = match base_oids.as_slice() {
-        [] => distance_from(None)?,
+        [] => distance_from(None).map_err(Error::from_git)?,
         oids => oids
             .iter()
-            .try_fold(0, |d, &oid| distance_from(Some(oid)).map(|n| d.max(n)))?,
+            .try_fold(0, |d, &oid| distance_from(Some(oid)).map(|n| d.max(n)))
+            .map_err(Error::from_git)?,
     };
 
     Ok((base, distance))
@@ -327,7 +331,7 @@ fn is_dirty(repo: &Repository) -> Result<bool, Error> {
                 e,
             )
         } else {
-            e.into()
+            Error::from_git(e)
         }
     })?;
     Ok(!statuses.is_empty())
@@ -336,8 +340,11 @@ fn is_dirty(repo: &Repository) -> Result<bool, Error> {
 fn collect_tags(repo: &Repository, prefix: &str) -> Result<HashMap<Oid, Version>, Error> {
     let mut tags: HashMap<Oid, Version> = HashMap::new();
 
-    for reference in repo.references_glob("refs/tags/*")? {
-        let reference = reference?;
+    for reference in repo
+        .references_glob("refs/tags/*")
+        .map_err(Error::from_git)?
+    {
+        let reference = reference.map_err(Error::from_git)?;
         let Ok(tag) = reference.shorthand() else {
             log::debug!(
                 "skipping tag {:?}, name not valid UTF-8",

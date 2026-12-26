@@ -1,9 +1,16 @@
-use std::{error, fmt};
+use std::{
+    error,
+    fmt::{self, Display, Formatter},
+};
 
 /// An error returned while resolving a version.
 ///
 /// [`Display`](fmt::Display) formats a user-facing message and suggests a fix
 /// where possible. Use [`Error::kind`] to handle specific error cases in code.
+///
+/// [`source`](error::Error::source) may return an underlying error to help with
+/// debugging. Its concrete type is an implementation detail and may change in
+/// any release, so don't rely on downcasting it. Use [`Error::kind`] instead.
 #[derive(Debug)]
 pub struct Error {
     kind: ErrorKind,
@@ -32,14 +39,19 @@ impl Error {
         }
     }
 
+    pub(crate) fn from_git(e: git2::Error) -> Self {
+        log::debug!("libgit2 error: {e}");
+        Self::with_source(ErrorKind::Git, e.message().to_owned(), e)
+    }
+
     /// Returns the kind of this error.
     pub fn kind(&self) -> ErrorKind {
         self.kind
     }
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for Error {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
     }
 }
@@ -49,13 +61,6 @@ impl error::Error for Error {
         self.source
             .as_ref()
             .map(|e| e as &(dyn error::Error + 'static))
-    }
-}
-
-impl From<git2::Error> for Error {
-    fn from(e: git2::Error) -> Self {
-        log::debug!("libgit2 error: {e}");
-        Self::with_source(ErrorKind::Git, e.message().to_owned(), e)
     }
 }
 
@@ -87,4 +92,17 @@ pub enum ErrorKind {
     InvalidInput,
     /// Any other error from libgit2.
     Git,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_is_send_and_sync() {
+        // `Error` gets these from the underlying error, so a dependency update
+        // could remove them.
+        fn assert_send_sync<T: Send + Sync + 'static>() {}
+        assert_send_sync::<Error>();
+    }
 }

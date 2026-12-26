@@ -8,6 +8,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** Remove the `From<git2::Error>` implementation for `Error`, so
+  that `git2` is no longer part of the public API.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added
