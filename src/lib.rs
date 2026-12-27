@@ -79,7 +79,16 @@
 //!
 //! - `vendored-libgit2` *(enabled by default)*: build libgit2 from the sources
 //!   bundled with `libgit2-sys`. Disable default features to link against
-//!   system libgit2 2.0.x when available.
+//!   system libgit2 2.0.x when available. The `LIBGIT2_NO_VENDOR=1` environment
+//!   variable requires the system library and takes precedence over this feature.
+//!
+//! libgit2 is an implementation detail, but only one version of `libgit2-sys`
+//! can be in a dependency graph, so Versolve can conflict with other crates
+//! that use `git2`. A minor release may move to an incompatible version; patch
+//! releases don't. See [libgit2] in the README for how to resolve conflicts and
+//! for the full compatibility policy.
+//!
+//! [libgit2]: https://github.com/anttikivi/versolve#libgit2
 //!
 //! # Logging
 //!

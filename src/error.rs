@@ -90,7 +90,7 @@ pub enum ErrorKind {
     VersionOverflow,
     /// An input argument is invalid (e.g. an empty branch name).
     InvalidInput,
-    /// Any other error from libgit2.
+    /// Any other error while reading the Git repository.
     Git,
 }
 

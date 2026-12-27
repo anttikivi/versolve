@@ -66,6 +66,39 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - run: cargo run --locked --package xtask -- e2e
+  system-libgit2:
+    name: system libgit2
+    runs-on: ubuntu-latest
+    env:
+      VERSOLVE_BUILD_BRANCH: ${{ github.head_ref || github.ref_name }}
+      LIBGIT2_PREFIX: ${{ github.workspace }}/target/libgit2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      # The runner's packages are too old, so install the version that the
+      # locked libgit2-sys bundles as a shared library.
+      - name: Install libgit2
+        run: |
+          manifest="$(cargo metadata --locked --format-version 1 \
+            | jq -r '.packages[] | select(.name == "libgit2-sys") | .manifest_path')"
+          cmake -S "$(dirname "${manifest}")/libgit2" -B target/libgit2-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${LIBGIT2_PREFIX}" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DBUILD_SHARED_LIBS=ON \
+            -DBUILD_TESTS=OFF \
+            -DBUILD_CLI=OFF \
+            -DUSE_HTTPS=OFF \
+            -DUSE_AUTH_NTLM=OFF
+          cmake --build target/libgit2-build --parallel --target install
+      - run: cargo test --locked --no-default-features
+        env:
+          # Fail instead of falling back to the bundled sources.
+          LIBGIT2_NO_VENDOR: 1
+          PKG_CONFIG_PATH: ${{ env.LIBGIT2_PREFIX }}/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ env.LIBGIT2_PREFIX }}/lib
   msrv:
     name: msrv
     runs-on: ubuntu-latest

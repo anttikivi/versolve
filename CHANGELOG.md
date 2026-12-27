@@ -8,6 +8,20 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- Document the compatibility policy for libgit2. It is an implementation detail,
+  and a minor release may move to an incompatible `libgit2-sys` version, but a
+  patch release won't.
+
+### Fixed
+
+- Correct the documentation on using Versolve with other crates that depend on
+  `git2`. `shadow-rs` conflicts with Versolve unless its default features are
+  disabled. The README now explains such conflicts and how to resolve them.
+- Document that `LIBGIT2_NO_VENDOR=1` takes precedence over the
+  `vendored-libgit2` feature.
+
 ### Removed
 
 - **Breaking:** Remove the `From<git2::Error>` implementation for `Error`, so

@@ -38,8 +38,14 @@
 //!
 //! Versolve only resolves the version. Collect other build information, such
 //! as the full commit hash or the commit date, in the build script or with a
-//! build information crate such as `vergen` or `shadow-rs`, and pass the
-//! resolved version to that tool wherever it accepts custom values.
+//! build information crate such as `vergen-gitcl`, and pass the resolved
+//! version to that tool wherever it accepts custom values.
+//!
+//! Crates that use a different version of `git2`, such as `shadow-rs` with its
+//! default features, can conflict with Versolve. See [Other build information]
+//! in the README for the crates and features that work together.
+//!
+//! [Other build information]: https://github.com/anttikivi/versolve#other-build-information
 //!
 //! A version resolved from Git ends with an abbreviated commit hash, such as
 //! `+g1a2b3c4`, but fallback versions have none, an abbreviated hash isn't

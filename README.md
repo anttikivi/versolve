@@ -141,11 +141,38 @@ unnoticed until a file in the package changes or you run `cargo clean`:
 
 Versolve only resolves the version. For the commit hash, commit date, build
 time, or other build information, collect it in your build script or use a build
-information crate such as [vergen](https://docs.rs/vergen) or
-[shadow-rs](https://docs.rs/shadow-rs) alongside Versolve. Neither needs
-Versolve-specific support: resolve the version with Versolve and emit it as its
-own variable, as above, or pass it to the other tool wherever that tool accepts
-custom values.
+information crate alongside Versolve. Resolve the version with Versolve and emit
+it as its own variable, as above, or pass it to the other tool wherever that
+tool accepts custom values.
+
+Crates that use the `git2` crate can [conflict with Versolve](#conflicts). These
+work alongside this version of Versolve:
+
+- [vergen-gitcl](https://docs.rs/vergen-gitcl) runs the `git` command instead of
+  using `git2`, so it can't conflict.
+- [vergen-git2](https://docs.rs/vergen-git2) 10.2 or later uses the same `git2`
+  version as Versolve.
+- [shadow-rs](https://docs.rs/shadow-rs) 2 conflicts with its default features.
+  Turn them off, but keep `build`, which provides the build script API:
+
+  ```toml
+  [dependencies]
+  shadow-rs = { version = "2", default-features = false }
+  
+  [build-dependencies]
+  shadow-rs = { version = "2", default-features = false, features = ["build"] }
+  versolve = "0.5"
+  ```
+
+  It then collects Git details by running `git`. Short hashes use Git's
+  abbreviated length instead of always 8 characters, and untracked files count
+  as uncommitted changes. The list of changed files also requires `grep` and
+  `awk`.
+
+Because Versolve prints rerun instructions, editing a source file doesn't rerun
+the build script, so a build time or uncommitted changes flag from another tool
+can be out of date. If you need those values to be current, make the build
+script rerun, for example with `BuildPattern::RealTime` in shadow-rs.
 
 A version resolved from Git ends with the abbreviated commit hash, such as
 `+g1a2b3c4`, but don't rely on it as the commit identifier: fallback versions
@@ -251,16 +278,67 @@ For build-script integration, set your configured `branch_env` instead:
     MYAPP_BUILD_BRANCH: ${{ github.head_ref || github.ref_name }}
 ```
 
-## Cargo features
+## libgit2
 
-- `vendored-libgit2` _(enabled by default)_: always compile libgit2 from the
-  sources bundled with `libgit2-sys` (requires a C compiler). Disable default
-  features to link against system libgit2 2.0.x when available:
+Versolve reads repositories with libgit2 through the
+[`git2`](https://docs.rs/git2) crate. By default, it compiles libgit2 from the
+sources bundled with `libgit2-sys`, which requires a C compiler.
 
-  ```toml
-  [build-dependencies]
-  versolve = { version = "0.5", default-features = false }
-  ```
+### System libgit2
+
+The `vendored-libgit2` Cargo feature, enabled by default, selects the bundled
+sources. Disable default features to link against a system libgit2 instead:
+
+```toml
+[build-dependencies]
+versolve = { version = "0.5", default-features = false }
+```
+
+This version of Versolve accepts libgit2 2.0.x, which is found with
+`pkg-config`. If no compatible version is found, or another crate in the build
+enables the bundled sources, the bundled sources are still used. Set
+`LIBGIT2_NO_VENDOR=1` when building to require the system library. It takes
+precedence over `vendored-libgit2` and makes the build fail if no compatible
+version is found.
+
+### Conflicts
+
+Cargo allows only one version of `libgit2-sys` in a dependency graph. If another
+crate needs an incompatible version, Cargo fails with an error that says that
+`libgit2-sys` "links to the native library `git2`, but it conflicts with a
+previous package". This applies to the whole workspace, even if one crate is a
+normal dependency and the other a build dependency, or if they belong to
+different workspace members.
+
+This version of Versolve uses `git2` 0.22 and `libgit2-sys` 0.19. To resolve a
+conflict:
+
+1. Update the other crate to a version that uses the same `libgit2-sys` version,
+   or turn off its `git2` feature if it has one.
+2. Use an older version of Versolve that matches the other crate. Cargo selects
+   one by itself if your version requirement allows it, so check `Cargo.lock` if
+   you get an older version than you expect. Older versions may lack bug and
+   security fixes.
+3. Run the `versolve` command instead of using the library, for example in CI,
+   and pass the version to your build in an environment variable.
+   `cargo install` builds the command separately from your project, so it can't
+   conflict.
+
+### Compatibility
+
+libgit2 and the `git2` crate are implementation details of Versolve:
+
+- A minor release may move to an incompatible `libgit2-sys` version. This can
+  cause a [conflict](#conflicts) with other crates in your build and change
+  which system libgit2 versions are accepted.
+- The exact range of system libgit2 versions comes from `libgit2-sys`. Its patch
+  releases can raise the minimum version without a new Versolve release.
+- The `vendored-libgit2` feature and its default don't change within a major
+  version. If Versolve stops using libgit2, the feature remains but has no
+  effect.
+- A minor release may replace libgit2 only if the documented repository support
+  stays the same and Versolve doesn't gain a runtime requirement, such as an
+  installed `git` command.
 
 ## Building from source
 
