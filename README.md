@@ -262,9 +262,6 @@ For build-script integration, set your configured `branch_env` instead:
   versolve = { version = "0.5", default-features = false }
   ```
 
-- `sha256` _(deprecated)_: has no effect. All builds support SHA-256
-  repositories.
-
 ## Building from source
 
 When built from a Git checkout, Versolve embeds its own version from the

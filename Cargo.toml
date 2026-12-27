@@ -22,8 +22,6 @@ members = [".", "xtask"]
 
 [features]
 default = ["vendored-libgit2"]
-# Deprecated: SHA-256 support is always enabled.
-sha256 = []
 vendored-libgit2 = ["git2/vendored-libgit2"]
 
 [dependencies]

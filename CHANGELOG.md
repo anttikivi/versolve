@@ -12,6 +12,9 @@ and this project adheres to
 
 - **Breaking:** Remove the `From<git2::Error>` implementation for `Error`, so
   that `git2` is no longer part of the public API.
+- **Breaking:** Remove the deprecated `sha256` Cargo feature. SHA-256
+  repositories are still supported in every build. Remove `sha256` from your
+  dependency's `features` list and from `cargo install --features`.
 
 ## [0.5.0] - 2026-12-23
 

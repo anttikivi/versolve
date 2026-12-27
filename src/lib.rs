@@ -80,8 +80,6 @@
 //! - `vendored-libgit2` *(enabled by default)*: build libgit2 from the sources
 //!   bundled with `libgit2-sys`. Disable default features to link against
 //!   system libgit2 2.0.x when available.
-//! - `sha256` *(deprecated)*: has no effect. All builds support SHA-256
-//!   repositories.
 //!
 //! # Logging
 //!
