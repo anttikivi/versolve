@@ -1,12 +1,15 @@
 use std::{
     borrow::Cow,
     cmp::Ordering,
-    collections::{HashMap, hash_map::Entry},
+    collections::{HashMap, HashSet, hash_map::Entry},
     fs,
     path::{Path, PathBuf},
 };
 
-use git2::{ErrorClass, ErrorCode, ObjectType, Oid, Reference, Repository, StatusOptions};
+use git2::{
+    ErrorClass, ErrorCode, IndexEntryExtendedFlag, ObjectType, Oid, Reference, Repository, Status,
+    StatusOptions,
+};
 use semver::{BuildMetadata, Prerelease, Version};
 
 use super::error::{Error, ErrorKind};
@@ -351,7 +354,22 @@ fn is_dirty(repo: &Repository) -> Result<bool, Error> {
         log::debug!("libgit2 error: {e}");
         Error::with_source(ErrorKind::UnsupportedRepository, message, e)
     })?;
-    Ok(!statuses.is_empty())
+    if statuses.iter().any(|s| s.status() != Status::WT_DELETED) {
+        return Ok(true);
+    }
+    if statuses.is_empty() {
+        return Ok(false);
+    }
+
+    // libgit2 reports files that a sparse checkout leaves out of the working
+    // tree as deleted. Git marks them with the skip-worktree flag.
+    let index = repo.index().map_err(Error::from_git)?;
+    let skipped: HashSet<Vec<u8>> = index
+        .iter()
+        .filter(|e| IndexEntryExtendedFlag::from_bits_truncate(e.flags_extended).is_skip_worktree())
+        .map(|e| e.path)
+        .collect();
+    Ok(statuses.iter().any(|s| !skipped.contains(s.path_bytes())))
 }
 
 fn collect_tags(repo: &Repository, prefix: &str) -> Result<HashMap<Oid, Version>, Error> {
@@ -1135,7 +1153,48 @@ mod tests {
         );
 
         repo.git(&["sparse-checkout", "reapply", "--no-sparse-index"]);
-        assert_version(&repo.resolve(), "0.1.0-0.1.main");
+        let version = repo.resolve();
+        assert_version(&version, "0.1.0-0.1.main");
+        assert_clean(&version);
+    }
+
+    #[test]
+    fn sparse_checkout() {
+        let repo = TestRepo::new();
+
+        repo.write_file("file.txt", "contents\n");
+        for dir in ["included", "omitted"] {
+            fs::create_dir(repo.path().join(dir)).unwrap();
+            repo.write_file(&format!("{dir}/a.txt"), "contents\n");
+            repo.write_file(&format!("{dir}/b.txt"), "contents\n");
+        }
+        repo.commit_all("commit");
+        repo.git(&[
+            "sparse-checkout",
+            "set",
+            "--cone",
+            "--no-sparse-index",
+            "included",
+        ]);
+        assert!(!repo.path().join("omitted").exists());
+        assert_clean(&repo.resolve());
+
+        // Changes to the files that are checked out still count.
+        fs::remove_file(repo.path().join("included/a.txt")).unwrap();
+        assert_dirty(&repo.resolve());
+        repo.git(&["checkout", "--", "included/a.txt"]);
+        assert_clean(&repo.resolve());
+        repo.write_file("included/a.txt", "changed\n");
+        assert_dirty(&repo.resolve());
+        repo.git(&["checkout", "--", "included/a.txt"]);
+        repo.write_file("untracked.txt", "untracked\n");
+        assert_dirty(&repo.resolve());
+        fs::remove_file(repo.path().join("untracked.txt")).unwrap();
+        assert_clean(&repo.resolve());
+
+        // So do staged changes to the omitted files.
+        repo.git(&["rm", "--cached", "--sparse", "omitted/a.txt"]);
+        assert_dirty(&repo.resolve());
     }
 
     #[test]

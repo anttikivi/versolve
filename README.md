@@ -266,9 +266,8 @@ both SHA-1 and SHA-256 object IDs and both the files and reftable reference
 formats.
 
 libgit2 doesn't support split or sparse indexes. If Versolve detects one when
-checking for uncommitted changes, it prints the Git command to disable it. In a
-sparse checkout, libgit2 reports the files left out of the working tree as
-deleted, so the version ends with `.dirty`.
+checking for uncommitted changes, it prints the Git command to disable it.
+Sparse checkouts without a sparse index work.
 
 ### GitHub Actions
 

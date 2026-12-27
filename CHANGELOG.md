@@ -26,12 +26,13 @@ and this project adheres to
   repositories with a sparse index now return `ErrorKind::UnsupportedRepository`
   instead of `ErrorKind::Git`. The error for a sparse index explains how to turn
   it off.
+- Files left out of the working tree by a sparse checkout no longer add `.dirty`
+  to the version.
 - Document details of how versions are resolved: which tag counts when a commit
   has several, that a tag on `HEAD` is used even if a higher one is reachable,
   and that tags must point to a commit.
 - Document that a build script uses the repository around the package even if
-  the package isn't tracked in it, and that sparse checkouts resolve as
-  `.dirty`.
+  the package isn't tracked in it.
 - Correct the documentation on using Versolve with other crates that depend on
   `git2`. `shadow-rs` conflicts with Versolve unless its default features are
   disabled. The README now explains such conflicts and how to resolve them.
