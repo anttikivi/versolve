@@ -81,16 +81,20 @@ where
             };
 
             match name {
-                "--help" => set_args_value(&mut args.help, name, flag(name, &inline_val)?)?,
-                "--version" => set_args_value(&mut args.version, name, flag(name, &inline_val)?)?,
-                "--verbose" => set_verbose(
-                    &mut args.verbose,
-                    &mut verbose_seen,
-                    name,
-                    flag(name, &inline_val)?,
-                )?,
+                "--help" => {
+                    no_value(name, &inline_val)?;
+                    set_args_value(&mut args.help, name, true)?;
+                }
+                "--version" => {
+                    no_value(name, &inline_val)?;
+                    set_args_value(&mut args.version, name, true)?;
+                }
+                "--verbose" => {
+                    no_value(name, &inline_val)?;
+                    set_verbose(&mut args.verbose, &mut verbose_seen, name, true)?;
+                }
                 "--no-verbose" => {
-                    no_flag(name, &inline_val)?;
+                    no_value(name, &inline_val)?;
                     set_verbose(&mut args.verbose, &mut no_verbose_seen, name, false)?;
                 }
                 "--branch" | "--default-branch" | "--repository" | "--tag-prefix" => {
@@ -211,20 +215,7 @@ fn utf8(name: &str, val: OsString) -> Result<String, String> {
         .map_err(|v| format!("value for \"{name}\" is not valid UTF-8: {v:?}"))
 }
 
-fn flag(name: &str, inline_val: &Option<OsString>) -> Result<bool, String> {
-    match inline_val {
-        None => Ok(true),
-        Some(v) => match v.to_str() {
-            Some("true" | "1") => Ok(true),
-            Some("false" | "0") => Ok(false),
-            _ => Err(format!(
-                "option \"{name}\" expects true or false, got {v:?}"
-            )),
-        },
-    }
-}
-
-fn no_flag(name: &str, inline_val: &Option<OsString>) -> Result<(), String> {
+fn no_value(name: &str, inline_val: &Option<OsString>) -> Result<(), String> {
     match inline_val {
         None => Ok(()),
         Some(_) => Err(format!("option \"{name}\" does not take a value")),
@@ -297,7 +288,7 @@ mod tests {
             "--default-branch=main",
             "--repository=/tmp/repo",
             "--help",
-            "--verbose=false",
+            "--no-verbose",
             "--tag-prefix=v",
         ])
         .unwrap();
@@ -345,27 +336,26 @@ mod tests {
     }
 
     #[test]
-    fn boolean_flag_values() {
-        for (input, expected) in [
-            ("--verbose", true),
-            ("--verbose=true", true),
-            ("--verbose=1", true),
-            ("--verbose=false", false),
-            ("--verbose=0", false),
-            ("--no-verbose", false),
-        ] {
-            assert_eq!(parse(&[input]).unwrap().verbose, Some(expected), "{input}");
-        }
+    fn flags() {
+        assert_eq!(parse(&["--verbose"]).unwrap().verbose, Some(true));
+        assert_eq!(parse(&["--no-verbose"]).unwrap().verbose, Some(false));
+        assert_eq!(parse(&["--version"]).unwrap().version, Some(true));
+        assert_eq!(parse(&["-V"]).unwrap().version, Some(true));
         assert_eq!(parse(&["--help"]).unwrap().help, Some(true));
         assert_eq!(parse(&["-h"]).unwrap().help, Some(true));
         assert!(parse(&["-h", "--help"]).is_err());
     }
 
     #[test]
-    fn boolean_flag_rejects_other_values() {
-        assert!(parse(&["--verbose=yes"]).is_err());
-        assert!(parse(&["--verbose="]).is_err());
-        assert!(parse(&["--no-verbose=true"]).is_err());
+    fn flags_reject_values() {
+        for name in ["--help", "--version", "--verbose", "--no-verbose"] {
+            for value in ["true", "false", "1", "0", ""] {
+                assert_eq!(
+                    parse(&[&format!("{name}={value}")]),
+                    Err(format!("option \"{name}\" does not take a value"))
+                );
+            }
+        }
     }
 
     #[test]
@@ -377,7 +367,6 @@ mod tests {
             &["-V", "--version"],
             &["-vv"],
             &["-v", "--verbose"],
-            &["--verbose=false", "-v"],
             &["-v", "--no-verbose", "-v"],
             &["--no-verbose", "--no-verbose"],
         ] {
@@ -391,7 +380,7 @@ mod tests {
             (&["--verbose", "--no-verbose"][..], false),
             (&["-v", "--no-verbose"], false),
             (&["--no-verbose", "-v"], true),
-            (&["--no-verbose", "--verbose=true"], true),
+            (&["--no-verbose", "--verbose"], true),
         ] {
             assert_eq!(parse(argv).unwrap().verbose, Some(expected), "{argv:?}");
         }

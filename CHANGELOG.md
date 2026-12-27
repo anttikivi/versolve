@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- A stability policy in the README, which applies from 1.0.0. It says what can
+  change in major, minor, and patch releases for resolved versions, the command
+  line, the library, and the build script integration.
+
 ### Changed
 
 - Document the compatibility policy for libgit2. It is an implementation detail,
@@ -16,6 +22,16 @@ and this project adheres to
 
 ### Fixed
 
+- Repositories with an unknown extension, object format, or format version, and
+  repositories with a sparse index now return `ErrorKind::UnsupportedRepository`
+  instead of `ErrorKind::Git`. The error for a sparse index explains how to turn
+  it off.
+- Document details of how versions are resolved: which tag counts when a commit
+  has several, that a tag on `HEAD` is used even if a higher one is reachable,
+  and that tags must point to a commit.
+- Document that a build script uses the repository around the package even if
+  the package isn't tracked in it, and that sparse checkouts resolve as
+  `.dirty`.
 - Correct the documentation on using Versolve with other crates that depend on
   `git2`. `shadow-rs` conflicts with Versolve unless its default features are
   disabled. The README now explains such conflicts and how to resolve them.
@@ -24,6 +40,9 @@ and this project adheres to
 
 ### Removed
 
+- **Breaking:** `--help`, `--version`, and `--verbose` no longer accept a value
+  such as `--verbose=false`, which was undocumented. Use `--no-verbose` to
+  disable verbose output.
 - **Breaking:** Remove the `From<git2::Error>` implementation for `Error`, so
   that `git2` is no longer part of the public API.
 - **Breaking:** Remove the deprecated `sha256` Cargo feature. SHA-256

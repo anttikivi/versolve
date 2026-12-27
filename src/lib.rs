@@ -23,10 +23,18 @@
 //!
 //! ## Versioning rules
 //!
-//! - **`HEAD` has a version tag:** use that tag's version.
+//! - **`HEAD` has a version tag:** use that tag's version, even if a higher
+//!   version tag is reachable.
 //! - **Highest reachable tag is a release:** `<major>.<minor>.<patch + 1>-0.<distance>[.<branch>]`.
 //! - **Highest reachable tag is a pre-release:** `<tag>.0.<distance>[.<branch>]`.
 //! - **No reachable version tags:** `0.1.0-0.<distance>[.<branch>]`.
+//!
+//! A tag counts as a version tag if its name, after stripping the
+//! [`tag_prefix`](Resolver::tag_prefix), is a valid semantic version and it
+//! points to a commit. If a commit has several version tags, the one with the
+//! highest precedence counts. The distance is the number of commits reachable
+//! from `HEAD` but not from the base tag, or all commits reachable from `HEAD`
+//! if there is no base tag.
 //!
 //! Any build metadata on a tag (such as `1.2.3+vendor`) is replaced with
 //! `+g<short_hash>` (plus `.dirty` when dirty checking is enabled and the
@@ -36,8 +44,8 @@
 //!
 //! Branch names are omitted on the configured
 //! [`default_branch`](Resolver::default_branch). Otherwise, characters outside
-//! `[0-9A-Za-z-]` (and invalid UTF-8) are replaced with `-`, and all-digit
-//! branch names are prefixed with `b`.
+//! ASCII `[0-9A-Za-z-]` (and invalid UTF-8) are replaced with `-`, and
+//! all-digit branch names are prefixed with `b`.
 //!
 //! # Build scripts
 //!
@@ -71,6 +79,21 @@
 //! Versolve only resolves the version. Collect other build information, such
 //! as the full commit hash or the commit date, in the build script or with a
 //! build information crate.
+//!
+//! # Stability
+//!
+//! From 1.0.0, Versolve follows Semantic Versioning for its library, command
+//! line, and resolved versions:
+//!
+//! - The documented versioning rules change only in a major release.
+//! - A fix that changes the version of some commits, or a higher minimum Rust
+//!   version, needs at least a minor release.
+//! - The length of the abbreviated hash, the text of errors, `Debug` output,
+//!   and log messages aren't covered.
+//!
+//! See [Stability] in the README for the full policy.
+//!
+//! [Stability]: https://github.com/anttikivi/versolve#stability
 //!
 //! # Requirements and features
 //!

@@ -178,7 +178,7 @@ impl Resolver {
 pub(crate) fn open_repository(path: &Path) -> Result<Repository, Error> {
     let repo = match Repository::discover(path) {
         Ok(repo) => repo,
-        Err(e) if e.message().starts_with("unknown refstorage format") => {
+        Err(e) if is_unsupported_format(&e) => {
             log::debug!("libgit2 error: {e}");
             let message = e.message().to_owned();
             return Err(Error::with_source(
@@ -202,6 +202,19 @@ pub(crate) fn open_repository(path: &Path) -> Result<Repository, Error> {
     log::debug!("opened repository at {:?}", repo.path());
 
     Ok(repo)
+}
+
+/// Reports whether `e` means that the repository's format or one of its
+/// extensions is unsupported. libgit2 has no error code for these, so this
+/// relies on the messages, which the tests check.
+fn is_unsupported_format(e: &git2::Error) -> bool {
+    const PREFIXES: [&str; 4] = [
+        "unknown object format",
+        "unknown refstorage format",
+        "unsupported extension name",
+        "unsupported repository version",
+    ];
+    e.class() == ErrorClass::Repository && PREFIXES.iter().any(|p| e.message().starts_with(p))
 }
 
 fn check_shallow(repo: &Repository) -> Result<(), Error> {
@@ -322,17 +335,21 @@ fn is_dirty(repo: &Repository) -> Result<bool, Error> {
     let mut opts = StatusOptions::new();
     opts.include_untracked(true).update_index(false);
     let statuses = repo.statuses(Some(&mut opts)).map_err(|e| {
-        if e.class() == ErrorClass::Index && e.message().contains("'link'") {
-            log::debug!("libgit2 error: {e}");
-            Error::with_source(
-                ErrorKind::UnsupportedRepository,
-                "repository uses a split index, which is not supported; turn it off with \
-                \"git update-index --no-split-index\"",
-                e,
-            )
-        } else {
-            Error::from_git(e)
+        if e.class() != ErrorClass::Index {
+            return Error::from_git(e);
         }
+        // The message ends with the signature of the unsupported extension.
+        let message = if e.message().contains("'link'") {
+            "repository uses a split index, which is not supported; turn it off with \
+            \"git update-index --no-split-index\""
+        } else if e.message().contains("'sdir'") {
+            "repository uses a sparse index, which is not supported; turn it off with \
+            \"git sparse-checkout reapply --no-sparse-index\""
+        } else {
+            return Error::from_git(e);
+        };
+        log::debug!("libgit2 error: {e}");
+        Error::with_source(ErrorKind::UnsupportedRepository, message, e)
     })?;
     Ok(!statuses.is_empty())
 }
@@ -524,6 +541,9 @@ mod tests {
         repo.tag("1.0.0-rc.1");
         repo.tag("1.0.0");
         assert_version(&repo.resolve(), "1.0.0");
+
+        repo.commit("commit");
+        assert_version(&repo.resolve(), "1.0.1-0.1.main");
     }
 
     #[test]
@@ -1093,6 +1113,32 @@ mod tests {
     }
 
     #[test]
+    fn sparse_index_is_rejected() {
+        let repo = TestRepo::new();
+
+        fs::create_dir(repo.path().join("dir")).unwrap();
+        repo.write_file("dir/file.txt", "contents\n");
+        repo.commit_all("commit");
+        repo.git(&[
+            "sparse-checkout",
+            "set",
+            "--cone",
+            "--sparse-index",
+            "other",
+        ]);
+        let err = repo.resolver().resolve().unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::UnsupportedRepository);
+        assert!(
+            err.to_string()
+                .contains("git sparse-checkout reapply --no-sparse-index"),
+            "unexpected error: {err}"
+        );
+
+        repo.git(&["sparse-checkout", "reapply", "--no-sparse-index"]);
+        assert_version(&repo.resolve(), "0.1.0-0.1.main");
+    }
+
+    #[test]
     fn explicit_files_ref_storage() {
         let repo = TestRepo::new();
 
@@ -1103,13 +1149,30 @@ mod tests {
     }
 
     #[test]
-    fn unknown_ref_storage_is_rejected() {
-        let repo = TestRepo::new();
+    fn unsupported_formats_are_rejected() {
+        for (version, extension) in [
+            ("1", Some(("refStorage", "unknown"))),
+            ("1", Some(("objectFormat", "unknown"))),
+            ("1", Some(("unknown", "true"))),
+            ("2", None),
+        ] {
+            let repo = TestRepo::new();
 
-        repo.git(&["config", "core.repositoryFormatVersion", "1"]);
-        repo.git(&["config", "extensions.refStorage", "unknown"]);
-        let err = repo.resolver().resolve().unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::UnsupportedRepository);
+            // Git itself refuses to run once the format is unsupported, so
+            // write the configuration directly.
+            let config = repo.path().join(".git/config");
+            let mut contents = format!("[core]\n\trepositoryFormatVersion = {version}\n");
+            if let Some((key, value)) = extension {
+                contents.push_str(&format!("[extensions]\n\t{key} = {value}\n"));
+            }
+            fs::write(config, contents).unwrap();
+            let err = repo.resolver().resolve().unwrap_err();
+            assert_eq!(
+                err.kind(),
+                ErrorKind::UnsupportedRepository,
+                "{version}, {extension:?}: {err}"
+            );
+        }
     }
 
     #[test]

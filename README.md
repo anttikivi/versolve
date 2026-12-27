@@ -35,8 +35,8 @@ $ versolve --tag-prefix v --default-branch main
 | `-h`, `--help`                  | Print the help message                                                         |
 | `-V`, `--version`               | Print the version of Versolve (combine with `-v` for `rustc -vV` style output) |
 
-Exit status is `0` on success, `1` if the version cannot be resolved, and `2`
-for invalid command-line arguments.
+Exit status is `0` on success, `1` if the version cannot be resolved or another
+error occurs, and `2` for invalid command-line arguments.
 
 ## Library usage
 
@@ -97,8 +97,9 @@ resolution, and the version you publish to a registry still come from
 `versolve::Resolver::resolve`, it has build script side effects: it prints
 `cargo:rerun-if-changed` / `cargo:rerun-if-env-changed` instructions for `HEAD`,
 refs, `packed-refs`, reftable lists, Git config, `shallow`, `Cargo.toml`, and
-the branch variable, and a `cargo:warning` when it falls back. It doesn't set
-any environment variables for your package; that's up to your build script.
+the branch variable, and a `cargo:warning` when it falls back because resolution
+failed. It doesn't set any environment variables for your package; that's up to
+your build script.
 
 > [!IMPORTANT]
 > Printing any `rerun-if-*` instruction turns off Cargo's default of rerunning
@@ -117,6 +118,11 @@ detached `HEAD` during CI, `git rebase`, or `git bisect` without `branch_env`
 set), `resolve` prints a `cargo:warning` and falls back to `Cargo.toml`. Call
 `.strict(true)` to fail the build instead — useful for release builds in CI.
 Packages outside a repository still fall back in strict mode.
+
+Versolve uses the repository that contains the package, even if the package
+isn't tracked in it. For example, a source archive unpacked inside another
+project's repository gets that project's version, also in strict mode, unless
+the directory is ignored.
 
 The branch variable named with `branch_env` overrides the current branch name;
 an empty value counts as unset. See the
@@ -181,18 +187,21 @@ precedence ignores build metadata.
 
 ## How versions are resolved
 
-If `HEAD` has a version tag, Versolve uses it directly. Otherwise it finds the
-highest-precedence version tag reachable from `HEAD`. Build metadata does not
-affect precedence; when multiple reachable tags tie on precedence, Versolve uses
-the farthest commit so merging a branch with an equal-precedence tag cannot
-lower the version.
+If `HEAD` has a version tag, Versolve uses it directly, even if a higher version
+tag is reachable. Otherwise it finds the highest-precedence version tag
+reachable from `HEAD`. If a commit has several version tags, the one with the
+highest precedence counts. Build metadata does not affect precedence; when
+multiple reachable tags tie on precedence, Versolve uses the farthest commit so
+merging a branch with an equal-precedence tag cannot lower the version.
 
 A tag counts as a version tag if its name, after stripping `--tag-prefix`, is a
-valid semantic version. All other tags are ignored — in particular, tags like
-`v1.2.3` require `--tag-prefix v`.
+valid semantic version and it points to a commit. All other tags are ignored —
+in particular, tags like `v1.2.3` require `--tag-prefix v`.
 
 Distance is the number of commits reachable from `HEAD` but not from the base
-tag (the same count `git describe` reports):
+tag (the same count `git describe` reports for that tag, except that Versolve
+ignores `git replace` refs), or all commits reachable from `HEAD` if there is no
+base tag:
 
 - `HEAD` is tagged: `<tag version>`
 - Highest reachable tag is a release:
@@ -244,7 +253,11 @@ Versolve always sets the build metadata to `g<short_hash>`, replacing any build
 metadata present on the tag itself (so a tag named `1.2.3+vendor` resolves to
 `1.2.3+g1a2b3c4`). When the working tree has uncommitted changes — including
 untracked files that are not ignored — `.dirty` is appended
-(`1.2.4-0.3+g1a2b3c4.dirty`).
+(`1.2.4-0.3+g1a2b3c4.dirty`). Bare repositories have no working tree, so they
+never get `.dirty`.
+
+SemVer precedence ignores build metadata, so a modified working tree on a tagged
+commit (`1.2.3+g1a2b3c4.dirty`) has the same precedence as the release itself.
 
 ### Repository formats
 
@@ -252,8 +265,10 @@ Versolve reads repositories via [libgit2](https://libgit2.org/). It supports
 both SHA-1 and SHA-256 object IDs and both the files and reftable reference
 formats.
 
-libgit2 doesn't support split indexes. If Versolve detects one when checking for
-uncommitted changes, it prints the Git command to disable it.
+libgit2 doesn't support split or sparse indexes. If Versolve detects one when
+checking for uncommitted changes, it prints the Git command to disable it. In a
+sparse checkout, libgit2 reports the files left out of the working tree as
+deleted, so the version ends with `.dirty`.
 
 ### GitHub Actions
 
@@ -277,6 +292,58 @@ For build-script integration, set your configured `branch_env` instead:
   env:
     MYAPP_BUILD_BRANCH: ${{ github.head_ref || github.ref_name }}
 ```
+
+## Stability
+
+From 1.0.0, Versolve follows [Semantic Versioning](https://semver.org/) for its
+library, command line, and resolved versions. Pre-releases such as `1.0.0-rc.1`
+may still change.
+
+| Release | What can change                                                                                                                   |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Major   | Anything, including the documented version rules                                                                                  |
+| Minor   | New features, fixes that change the version of some commits, a higher minimum Rust version, an incompatible `libgit2-sys` version |
+| Patch   | Other fixes                                                                                                                       |
+
+**Resolved versions.** The same history, tags, branch name, and options give the
+same version in every 1.x release, apart from build metadata. If a version
+doesn't follow the [documented rules](#how-versions-are-resolved), a minor
+release may fix it, and the changelog will say so. Otherwise, versions from
+different 1.x releases sort correctly against each other.
+
+Build metadata is always `g<short_hash>`, optionally followed by `.dirty`. The
+length of the hash depends on the repository and `core.abbrev`, and any release
+may correct when `.dirty` is added.
+
+**Command line.** The documented options, exit statuses, and standard output are
+stable. `--verbose --version` may gain lines, so look up its fields by name. The
+help text and standard error output may change in any release.
+
+**Library.** The public API is stable, including the re-exported `semver` 1. A
+minor release may add an `ErrorKind` or return a more specific one instead of
+`ErrorKind::Git`. The text of errors, `Debug` output, and log messages may
+change in any release, as may the type of the error returned by
+`Error::source()`.
+
+**Build scripts.** The
+[fallback rules and strict mode](#fallback-and-strict-mode) are stable. Versolve
+makes Cargo rerun the build script when the version may change, within the
+[documented limitations](#rebuild-limitations). The exact instructions and
+warning text may change in any release.
+
+**Rust version.** Only a minor or major release raises the minimum Rust version,
+even for a security fix. The minimum is tested with the dependencies in
+`Cargo.lock`; newer ones may need a newer Rust.
+
+**Repositories and platforms.** Support for the documented
+[repository formats](#repository-formats) isn't removed within a major version.
+Versolve is tested on Linux, macOS, and Windows, and may work on other
+platforms.
+
+**libgit2.** libgit2 and `git2` are implementation details with their own
+[compatibility policy](#compatibility).
+
+Only the latest release gets bug and security fixes.
 
 ## libgit2
 
@@ -317,8 +384,8 @@ conflict:
    or turn off its `git2` feature if it has one.
 2. Use an older version of Versolve that matches the other crate. Cargo selects
    one by itself if your version requirement allows it, so check `Cargo.lock` if
-   you get an older version than you expect. Older versions may lack bug and
-   security fixes.
+   you get an older version than you expect. Older versions
+   [don't get bug or security fixes](#stability).
 3. Run the `versolve` command instead of using the library, for example in CI,
    and pass the version to your build in an environment variable.
    `cargo install` builds the command separately from your project, so it can't

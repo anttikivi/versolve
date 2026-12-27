@@ -135,9 +135,9 @@ impl Resolver {
     /// Unlike [`versolve::Resolver::resolve`](crate::Resolver::resolve), this
     /// has build-script side effects: it prints Cargo instructions to stdout so
     /// that Cargo reruns the build script when the version may change, and a
-    /// `cargo:warning` when it falls back. It doesn't pass the version to the
-    /// package; print your own instruction for that, such as
-    /// `cargo:rustc-env=MYAPP_VERSION={version}`.
+    /// `cargo:warning` when it falls back because resolution failed. It doesn't
+    /// pass the version to the package; print your own instruction for that,
+    /// such as `cargo:rustc-env=MYAPP_VERSION={version}`.
     ///
     /// # Fallback behavior
     ///
@@ -149,6 +149,11 @@ impl Resolver {
     /// - is not inside a Git repository; or
     /// - is in a directory ignored by the repository (such as a `.gitignore`d
     ///   vendor directory).
+    ///
+    /// The repository that contains the package is used even if the package
+    /// isn't tracked in it. For example, a source archive unpacked inside
+    /// another project's repository gets that project's version, also in strict
+    /// mode, unless the directory is ignored.
     ///
     /// If the package is in a repository but resolution fails (e.g. a shallow
     /// clone or detached `HEAD` without a tag or branch override), `resolve`
